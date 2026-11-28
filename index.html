@@ -137,6 +137,43 @@
       outline-offset: 3px;
     }
 
+    /* 3b. Bloco de sugestões com IA */
+    .ai-block {
+      margin-bottom: 28px;
+      padding: 18px;
+      background: #f7f9ff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+
+    .ai-block h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+      letter-spacing: -0.2px;
+    }
+
+    .ai-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .ai-status {
+      min-height: 20px;
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .ai-status.is-error {
+      color: #c0392b;
+    }
+
+    .add-button:disabled {
+      opacity: 0.65;
+      cursor: progress;
+    }
+
     /* 4. Cabeçalho da lista */
     .list-heading {
       display: flex;
@@ -229,7 +266,8 @@
         border-radius: 18px;
       }
 
-      .task-form {
+      .task-form,
+      .ai-row {
         flex-direction: column;
       }
 
@@ -266,6 +304,27 @@
       </button>
     </form>
 
+    <!-- Bloco que pede sugestões de tarefas à IA (Netlify Function). -->
+    <section class="ai-block" aria-labelledby="ai-title">
+      <h2 id="ai-title">Sugerir tarefas com IA</h2>
+      <div class="ai-row">
+        <input
+          class="task-input"
+          id="ai-input"
+          type="text"
+          placeholder="Ex.: organizar uma mudança de casa"
+          autocomplete="off"
+          maxlength="160"
+        >
+        <button class="add-button" id="ai-button" type="button">
+          <span aria-hidden="true">✦</span>
+          Sugerir com IA
+        </button>
+      </div>
+      <!-- Mostra o estado de carregamento ou a mensagem de erro. -->
+      <p class="ai-status" id="ai-status" role="status" aria-live="polite"></p>
+    </section>
+
     <section aria-labelledby="list-title">
       <div class="list-heading">
         <h2 id="list-title">Lista de tarefas</h2>
@@ -283,97 +342,6 @@
     </section>
   </main>
 
-  <script>
-    // 1. Seleciona os elementos que serão utilizados.
-    const form = document.querySelector("#task-form");
-    const input = document.querySelector("#task-input");
-    const taskList = document.querySelector("#task-list");
-    const emptyState = document.querySelector("#empty-state");
-    const taskCount = document.querySelector("#task-count");
-
-    // 2. Recupera as tarefas guardadas no navegador.
-    // Se não houver tarefas guardadas, começa com uma lista vazia.
-    let tasks = [];
-
-    try {
-      tasks = JSON.parse(localStorage.getItem("minhas-tarefas")) || [];
-    } catch (error) {
-      tasks = [];
-    }
-
-    // 3. Guarda a lista atual no armazenamento local do navegador.
-    function saveTasks() {
-      localStorage.setItem("minhas-tarefas", JSON.stringify(tasks));
-    }
-
-    // 4. Atualiza a interface com base nas tarefas existentes.
-    function renderTasks() {
-      taskList.innerHTML = "";
-
-      // Se a lista estiver vazia, mostra a mensagem de estado vazio.
-      const hasTasks = tasks.length > 0;
-      emptyState.hidden = hasTasks;
-      taskCount.textContent = `${tasks.length} ${tasks.length === 1 ? "tarefa" : "tarefas"}`;
-
-      // Cria um item e um checkbox para cada tarefa.
-      tasks.forEach((task) => {
-        const item = document.createElement("li");
-        item.className = "task-item";
-
-        if (task.completed) {
-          item.classList.add("completed");
-        }
-
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.className = "task-checkbox";
-        checkbox.checked = task.completed;
-        checkbox.setAttribute("aria-label", `Concluir tarefa: ${task.text}`);
-
-        // Quando o checkbox muda, atualiza o estado da tarefa.
-        checkbox.addEventListener("change", () => {
-          task.completed = checkbox.checked;
-          saveTasks();
-          renderTasks();
-        });
-
-        const text = document.createElement("span");
-        text.className = "task-text";
-        text.textContent = task.text;
-
-        item.append(checkbox, text);
-        taskList.appendChild(item);
-      });
-    }
-
-    // 5. Recebe o texto do formulário e cria uma nova tarefa.
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-
-      const taskText = input.value.trim();
-
-      // Impede a criação de tarefas vazias.
-      if (!taskText) {
-        input.focus();
-        return;
-      }
-
-      tasks.push({
-        id: Date.now(),
-        text: taskText,
-        completed: false
-      });
-
-      saveTasks();
-      renderTasks();
-
-      // Limpa o campo e deixa o cursor pronto para a próxima tarefa.
-      form.reset();
-      input.focus();
-    });
-
-    // 6. Mostra a lista assim que a aplicação é iniciada.
-    renderTasks();
-  </script>
+  <script src="script.js"></script>
 </body>
 </html>

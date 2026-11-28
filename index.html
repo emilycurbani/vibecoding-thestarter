@@ -1,6 +1,379 @@
 <!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Minhas Tarefas</title><style>
-:root{--background:#f7f7f8;--white:#fff;--text:#222;--muted:#777;--border:#ddd;--primary:#222}*{box-sizing:border-box}body{margin:0;padding:40px 20px;background:var(--background);color:var(--text);font-family:Arial,sans-serif}.container{width:100%;max-width:600px;margin:0 auto}h1{margin-bottom:24px}form{display:flex;gap:10px;margin-bottom:24px}input[type=text]{flex:1;padding:12px;border:1px solid var(--border);border-radius:9px;font:inherit}button{padding:12px 16px;border:0;border-radius:9px;background:var(--primary);color:var(--white);cursor:pointer;font:inherit}.task-list{display:flex;flex-direction:column;gap:10px}.task-item{display:flex;align-items:center;gap:12px;padding:14px;background:var(--white);border:1px solid var(--border);border-radius:10px}.task-text{flex:1}.task-item.completed .task-text{color:var(--muted);text-decoration:line-through}.remove-button{padding:8px 12px;border:1px solid var(--border);border-radius:9px;background:var(--white);color:#d14b57;cursor:pointer;font:inherit;font-size:13px;font-weight:600}.remove-button:hover{background:#fff0f1;border-color:#f1c4c8}.remove-button:focus-visible{outline:3px solid rgba(209,75,87,.25);outline-offset:3px}.task-count{margin-bottom:12px;color:var(--muted);font-size:14px}.empty-state{padding:24px;text-align:center;color:var(--muted);background:var(--white);border:1px dashed var(--border);border-radius:10px}
-</style></head><body><main class="container"><h1>Minhas Tarefas</h1><form id="task-form"><input type="text" id="task-input" placeholder="Digite uma tarefa" autocomplete="off"><button type="submit">Adicionar</button></form><div class="task-count" id="task-count"></div><div class="task-list" id="task-list"></div><div class="empty-state" id="empty-state">Nenhuma tarefa adicionada.</div></main><script>
-const taskForm=document.getElementById("task-form"),taskInput=document.getElementById("task-input"),taskList=document.getElementById("task-list"),taskCount=document.getElementById("task-count"),emptyState=document.getElementById("empty-state");let tasks=JSON.parse(localStorage.getItem("minhas-tarefas"))||[];function saveTasks(){localStorage.setItem("minhas-tarefas",JSON.stringify(tasks))}function renderTasks(){taskList.innerHTML="";const completedTasks=tasks.filter(task=>task.completed).length;taskCount.textContent=`${completedTasks} de ${tasks.length} tarefa(s) concluída(s)`;emptyState.style.display=tasks.length===0?"block":"none";tasks.forEach(task=>{const item=document.createElement("div");item.className="task-item";if(task.completed)item.classList.add("completed");const checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.checked=task.completed;checkbox.addEventListener("change",()=>{task.completed=checkbox.checked;saveTasks();renderTasks()});const text=document.createElement("span");text.className="task-text";text.textContent=task.text;const removeButton=document.createElement("button");removeButton.type="button";removeButton.className="remove-button";removeButton.textContent="Remover";removeButton.setAttribute("aria-label",`Remover tarefa: ${task.text}`);removeButton.addEventListener("click",()=>{tasks=tasks.filter(currentTask=>currentTask!==task);saveTasks();renderTasks()});item.append(checkbox,text);item.appendChild(removeButton);taskList.appendChild(item)})}taskForm.addEventListener("submit",event=>{event.preventDefault();const text=taskInput.value.trim();if(!text)return;tasks.push({id:Date.now(),text:text,completed:false});saveTasks();renderTasks();taskInput.value="";taskInput.focus()});renderTasks();
-</script></body></html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Minhas tarefas</title>
+
+  <style>
+    /* 1. Configurações gerais e cores */
+    :root {
+      --blue: #2674f5;
+      --blue-dark: #155bd1;
+      --text: #101a35;
+      --muted: #64708f;
+      --border: #dfe4f1;
+      --background: #f5f7ff;
+      --white: #ffffff;
+      --success-bg: #e0f3ef;
+      --success-text: #17645d;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 48px 20px;
+      background: var(--background);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    /* 2. Área principal */
+    .app {
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 36px;
+      background: var(--white);
+      border: 1px solid #e8ebf5;
+      border-radius: 22px;
+      box-shadow: 0 12px 32px rgba(36, 55, 105, 0.08);
+    }
+
+    .header {
+      margin-bottom: 28px;
+    }
+
+    .icon {
+      display: grid;
+      width: 64px;
+      height: 64px;
+      margin-bottom: 22px;
+      place-items: center;
+      border-radius: 20px;
+      background: #e8efff;
+      color: var(--blue);
+      font-size: 30px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(27px, 5vw, 34px);
+      line-height: 1.2;
+      letter-spacing: -1.2px;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 17px;
+      line-height: 1.5;
+    }
+
+    /* 3. Formulário para adicionar tarefas */
+    .task-form {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 28px;
+    }
+
+    .task-input {
+      flex: 1;
+      min-width: 0;
+      height: 54px;
+      padding: 0 17px;
+      border: 1.5px solid var(--border);
+      border-radius: 13px;
+      outline: none;
+      color: var(--text);
+      font: inherit;
+      font-size: 15px;
+      transition: border-color 160ms ease, box-shadow 160ms ease;
+    }
+
+    .task-input::placeholder {
+      color: #8993ae;
+    }
+
+    .task-input:focus {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(38, 116, 245, 0.12);
+    }
+
+    .add-button {
+      display: inline-flex;
+      min-width: 124px;
+      height: 54px;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 0 20px;
+      border: 0;
+      border-radius: 13px;
+      background: var(--blue);
+      color: var(--white);
+      cursor: pointer;
+      font: inherit;
+      font-size: 15px;
+      font-weight: 650;
+      transition: background 160ms ease, transform 160ms ease;
+    }
+
+    .add-button:hover {
+      background: var(--blue-dark);
+    }
+
+    .add-button:active {
+      transform: scale(0.98);
+    }
+
+    .add-button:focus-visible,
+    .task-checkbox:focus-visible {
+      outline: 3px solid rgba(38, 116, 245, 0.35);
+      outline-offset: 3px;
+    }
+
+    /* 4. Cabeçalho da lista */
+    .list-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
+    }
+
+    .list-heading h2 {
+      margin: 0;
+      font-size: 19px;
+      letter-spacing: -0.4px;
+    }
+
+    .task-count {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    /* 5. Lista e itens */
+    .task-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .task-item {
+      display: flex;
+      min-height: 66px;
+      align-items: center;
+      gap: 13px;
+      padding: 13px 2px;
+      border-bottom: 1px solid #edf0f7;
+    }
+
+    .task-checkbox {
+      width: 20px;
+      height: 20px;
+      flex: 0 0 auto;
+      margin: 0;
+      accent-color: var(--blue);
+      cursor: pointer;
+    }
+
+    .task-text {
+      flex: 1;
+      overflow-wrap: anywhere;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    /* Tarefa concluída: texto riscado e cor mais suave */
+    .task-item.completed .task-text {
+      color: #929bb0;
+      text-decoration: line-through;
+      text-decoration-thickness: 1.5px;
+    }
+
+    .empty-state {
+      padding: 28px 16px;
+      border: 1px dashed #d9dfed;
+      border-radius: 14px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .empty-state strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--text);
+      font-size: 16px;
+    }
+
+    /* 6. Ajustes para ecrãs pequenos */
+    @media (max-width: 560px) {
+      body {
+        padding: 20px 12px;
+      }
+
+      .app {
+        padding: 25px 20px;
+        border-radius: 18px;
+      }
+
+      .task-form {
+        flex-direction: column;
+      }
+
+      .add-button {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="app">
+    <header class="header">
+      <div class="icon" aria-hidden="true">✓</div>
+      <h1>Minhas tarefas</h1>
+      <p class="subtitle">Organize suas atividades e acompanhe o que já foi concluído.</p>
+    </header>
+
+    <!-- O formulário recebe a tarefa escrita pelo utilizador. -->
+    <form class="task-form" id="task-form">
+      <label for="task-input" class="sr-only" hidden>Nova tarefa</label>
+      <input
+        class="task-input"
+        id="task-input"
+        type="text"
+        placeholder="O que você precisa fazer?"
+        autocomplete="off"
+        maxlength="160"
+        required
+      >
+      <button class="add-button" type="submit">
+        <span aria-hidden="true">＋</span>
+        Criar tarefa
+      </button>
+    </form>
+
+    <section aria-labelledby="list-title">
+      <div class="list-heading">
+        <h2 id="list-title">Lista de tarefas</h2>
+        <span class="task-count" id="task-count">0 tarefas</span>
+      </div>
+
+      <!-- A lista é preenchida pelo JavaScript. -->
+      <ul class="task-list" id="task-list"></ul>
+
+      <!-- Mensagem apresentada quando ainda não existem tarefas. -->
+      <div class="empty-state" id="empty-state">
+        <strong>Nenhuma tarefa por aqui</strong>
+        Adicione sua primeira tarefa para começar.
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // 1. Seleciona os elementos que serão utilizados.
+    const form = document.querySelector("#task-form");
+    const input = document.querySelector("#task-input");
+    const taskList = document.querySelector("#task-list");
+    const emptyState = document.querySelector("#empty-state");
+    const taskCount = document.querySelector("#task-count");
+
+    // 2. Recupera as tarefas guardadas no navegador.
+    // Se não houver tarefas guardadas, começa com uma lista vazia.
+    let tasks = [];
+
+    try {
+      tasks = JSON.parse(localStorage.getItem("minhas-tarefas")) || [];
+    } catch (error) {
+      tasks = [];
+    }
+
+    // 3. Guarda a lista atual no armazenamento local do navegador.
+    function saveTasks() {
+      localStorage.setItem("minhas-tarefas", JSON.stringify(tasks));
+    }
+
+    // 4. Atualiza a interface com base nas tarefas existentes.
+    function renderTasks() {
+      taskList.innerHTML = "";
+
+      // Se a lista estiver vazia, mostra a mensagem de estado vazio.
+      const hasTasks = tasks.length > 0;
+      emptyState.hidden = hasTasks;
+      taskCount.textContent = `${tasks.length} ${tasks.length === 1 ? "tarefa" : "tarefas"}`;
+
+      // Cria um item e um checkbox para cada tarefa.
+      tasks.forEach((task) => {
+        const item = document.createElement("li");
+        item.className = "task-item";
+
+        if (task.completed) {
+          item.classList.add("completed");
+        }
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "task-checkbox";
+        checkbox.checked = task.completed;
+        checkbox.setAttribute("aria-label", `Concluir tarefa: ${task.text}`);
+
+        // Quando o checkbox muda, atualiza o estado da tarefa.
+        checkbox.addEventListener("change", () => {
+          task.completed = checkbox.checked;
+          saveTasks();
+          renderTasks();
+        });
+
+        const text = document.createElement("span");
+        text.className = "task-text";
+        text.textContent = task.text;
+
+        item.append(checkbox, text);
+        taskList.appendChild(item);
+      });
+    }
+
+    // 5. Recebe o texto do formulário e cria uma nova tarefa.
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+
+      const taskText = input.value.trim();
+
+      // Impede a criação de tarefas vazias.
+      if (!taskText) {
+        input.focus();
+        return;
+      }
+
+      tasks.push({
+        id: Date.now(),
+        text: taskText,
+        completed: false
+      });
+
+      saveTasks();
+      renderTasks();
+
+      // Limpa o campo e deixa o cursor pronto para a próxima tarefa.
+      form.reset();
+      input.focus();
+    });
+
+    // 6. Mostra a lista assim que a aplicação é iniciada.
+    renderTasks();
+  </script>
+</body>
+</html>

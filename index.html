@@ -297,12 +297,6 @@ select{-webkit-appearance:none;appearance:none;background-image:url("data:image/
 .mais .menu button{border:0;background:none;text-align:left;padding:10px 12px;border-radius:10px;font-weight:600;font-size:14px;display:flex;gap:8px;align-items:center;color:var(--tinta)}
 .mais .menu button:hover{background:var(--suave)}
 
-/* Card resumido quando há só um pet */
-.pet-resumo{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:4px}
-.pet-resumo strong{display:block;font-size:17px}
-.pet-resumo small{color:var(--apagado);font-size:13px}
-.pet-resumo-foto{width:60px;height:60px;border-radius:50%;overflow:hidden;background:var(--cor);display:grid;place-items:center;flex:0 0 60px}
-.pet-resumo-foto img{width:100%;height:100%;object-fit:cover;object-position:center 40%}
 .pet-card{cursor:pointer}
 .link-ficha{padding:0;display:inline-flex;align-items:center;gap:2px;font-size:14px}
 .link-ficha .ms{font-size:18px;vertical-align:0}
@@ -375,6 +369,27 @@ select{-webkit-appearance:none;appearance:none;background-image:url("data:image/
 .mais-detalhes summary{display:flex;align-items:center;gap:6px;padding:8px 0}
 .mais-detalhes summary .ms{font-size:18px}
 .etapa-trat .acoes{margin-top:10px}
+
+/* Campo de foto e editor de recorte */
+.foto-campo{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.foto-campo label{margin:0;cursor:pointer}
+.input-arquivo{position:absolute;width:1px;height:1px;opacity:0}
+.input-arquivo:focus-visible + label{outline:3px solid var(--roxo);outline-offset:2px}
+.editor-foto{margin-top:12px;display:grid;gap:12px}
+.editor-foto[hidden]{display:none} /* só aparece depois de escolher uma foto */
+.editor-area{position:relative;width:100%;max-width:300px;aspect-ratio:1;margin:0 auto;overflow:hidden;border-radius:18px;background:#1D1A2C;touch-action:none;cursor:grab}
+.editor-area.arrastando{cursor:grabbing}
+.editor-img{position:absolute;top:0;left:0;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none;transform-origin:0 0}
+.editor-mascara{position:absolute;inset:0;pointer-events:none;border-radius:50%;box-shadow:0 0 0 999px rgba(29,26,44,.5);outline:2px solid rgba(255,255,255,.85);outline-offset:-2px}
+.editor-zoom{display:flex;align-items:center;gap:10px;max-width:300px;margin:0 auto;width:100%;color:var(--apagado)}
+.editor-zoom input{flex:1;accent-color:var(--roxo)}
+.editor-botoes{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.ficha-hero{position:relative}
+.ficha-ajustar{position:absolute;right:12px;bottom:12px;background:rgba(255,255,255,.92)}
+.ficha-ajustar .ms{font-size:18px;vertical-align:0;color:var(--roxo-texto)}
+
+/* Campos com sugestões (raça, medicamento, sintoma...): sem a seta do navegador */
+input[list]::-webkit-calendar-picker-indicator{display:none!important}
 
 /* Itens que só aparecem no desktop */
 .marca,.aba-ia{display:none}
@@ -779,15 +794,10 @@ function paginaInicio() {
   const sintoma = doPet(estado.evolucao).filter(e => e.sintoma).sort(desc('dataHora'))[0];
 
   return `
-  ${estado.pets.length > 1 ? `<section class="carrossel" aria-label="Seus pets">
+  <section class="carrossel" aria-label="Seus pets">
     ${estado.pets.map(cartaoPet).join('')}
     <button class="pet-card novo" data-acao="novo-pet">${ic('add')}Novo pet</button>
-  </section>` : `<section class="card pet-resumo" style="--cor:${p.cor}">
-    <span class="pet-resumo-foto">${avatar(p)}</span>
-    <div style="flex:1"><strong>${esc(p.nome)}</strong><small>${idadeTexto(p)}</small></div>
-    <button class="btn btn-pequeno" data-acao="ficha-pet" data-id="${p.id}">Ver ficha</button>
-    <button class="btn btn-pequeno btn-fantasma" data-acao="novo-pet">${ic('add')} Adicionar pet</button>
-  </section>`}
+  </section>
 
   ${lacuna ? `<div class="aviso" role="status">${ic('scale')}<div style="flex:1"><p>${lacuna.texto}</p>
       <div class="acoes"><button class="btn btn-pequeno" data-acao="registrar-evo" data-modo="peso">Registrar peso</button>
@@ -990,12 +1000,13 @@ function agendaHoje() {
   const doses = mostraDoses() ? dosesDoDia() : [];
   const atrasados = doPet(estado.compromissos).filter(c => !c.concluido && c.data < hoje() && filtraComp(c)).sort(porDataHora);
   const comps = doPet(estado.compromissos).filter(c => !c.concluido && c.data === hoje() && filtraComp(c)).sort(porDataHora);
-  return `<div class="colunas"><div class="col">
+  const secCompromissos = ui.agendaFiltro === 'medicamentos' ? '' : `
     ${atrasados.length ? `<section><h2>Sem registro</h2><div style="margin-top:12px">${atrasados.map(cartaoComp).join('')}</div></section>` : ''}
-    ${ui.agendaFiltro !== 'medicamentos' ? `<section><h2>Compromissos de hoje</h2><div style="margin-top:12px">${comps.length ? comps.map(cartaoComp).join('') : '<p class="vazio">Nada agendado para hoje.</p>'}</div></section>` : ''}
-    </div><div class="col">
-    ${mostraDoses() ? `<section><h2>Doses de hoje</h2><div style="margin-top:12px">${doses.length ? linhaTempo(doses) : '<p class="vazio">Nenhuma dose hoje.</p>'}</div></section>` : ''}
-    </div></div>`;
+    <section><h2>Compromissos de hoje</h2><div style="margin-top:12px">${comps.length ? comps.map(cartaoComp).join('') : '<p class="vazio">Nada agendado para hoje.</p>'}</div></section>`;
+  const secDoses = mostraDoses() ? `<section><h2>Doses de hoje</h2><div style="margin-top:12px">${doses.length ? linhaTempo(doses) : '<p class="vazio">Nenhuma dose hoje.</p>'}</div></section>` : '';
+  // Com o filtro "Medicamentos" só há doses: elas vão para a coluna da esquerda, como nos outros filtros
+  if (ui.agendaFiltro === 'medicamentos') return `<div class="colunas"><div class="col">${secDoses}</div><div class="col"></div></div>`;
+  return `<div class="colunas"><div class="col">${secCompromissos}</div><div class="col">${secDoses}</div></div>`;
 }
 
 function agendaProximos() {
@@ -1263,9 +1274,110 @@ function lerArquivo(file) {
 }
 
 /* ---------- 10.1 Cadastro do pet ---------- */
-function formPet(p = null) {
+// Reduz a imagem escolhida (lado maior até 1200 px) para caber no armazenamento do navegador
+function reduzirImagem(file, max = 1200) {
+  return new Promise((ok, falha) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const r = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * r); c.height = Math.round(im.naturalHeight * r);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); falha(); };
+    im.src = url;
+  });
+}
+
+// Editor de foto: arrastar para posicionar, zoom (barra ou roda do mouse), girar e centralizar.
+// Gera um recorte quadrado. Guarda a foto original e a posição para poder reajustar depois.
+function criarEditorFoto(raiz) {
+  const area = $('.editor-area', raiz), img = $('.editor-img', raiz), zoom = $('.ed-zoom', raiz);
+  let fonte = null, w = 0, h = 0, S = 1, ox = 0, oy = 0, removida = false, arrasto = null;
+  const V = () => area.clientWidth;                         // lado da área quadrada
+  const base = () => Math.max(V() / w, V() / h);            // escala mínima para cobrir a área
+  function desenhar() {
+    S = base() * Number(zoom.value);
+    ox = Math.min(0, Math.max(V() - w * S, ox));             // não deixa sobrar borda vazia
+    oy = Math.min(0, Math.max(V() - h * S, oy));
+    img.style.width = w * S + 'px'; img.style.height = h * S + 'px';
+    img.style.transform = `translate(${ox}px, ${oy}px)`;
+  }
+  function centralizar() { zoom.value = 1; S = base(); ox = (V() - w * S) / 2; oy = (V() - h * S) / 2; desenhar(); }
+  function aplicarCorte(c) { zoom.value = c.zoom; S = base() * c.zoom; ox = V() / 2 - c.cx * w * S; oy = V() / 2 - c.cy * h * S; desenhar(); }
+  function carregar(src, corte) {
+    return new Promise((ok, falha) => {
+      const im = new Image();
+      im.onload = () => {
+        fonte = im; w = im.naturalWidth; h = im.naturalHeight; removida = false;
+        img.src = src; raiz.hidden = false;
+        requestAnimationFrame(() => { corte ? aplicarCorte(corte) : centralizar(); ok(); });
+      };
+      im.onerror = falha; im.src = src;
+    });
+  }
+  // Zoom mantendo o centro da área no mesmo ponto da foto
+  zoom.oninput = () => {
+    const cx = (V() / 2 - ox) / S, cy = (V() / 2 - oy) / S, Sn = base() * Number(zoom.value);
+    ox = V() / 2 - cx * Sn; oy = V() / 2 - cy * Sn; desenhar();
+  };
+  area.addEventListener('wheel', e => {
+    if (!fonte) return; e.preventDefault();
+    zoom.value = Math.min(3, Math.max(1, Number(zoom.value) - e.deltaY * 0.002)); zoom.oninput();
+  }, { passive: false });
+  // Arrastar com mouse ou dedo
+  area.onpointerdown = e => { if (!fonte) return; area.setPointerCapture(e.pointerId); arrasto = { x: e.clientX, y: e.clientY, ox, oy }; area.classList.add('arrastando'); };
+  area.onpointermove = e => { if (!arrasto) return; ox = arrasto.ox + e.clientX - arrasto.x; oy = arrasto.oy + e.clientY - arrasto.y; desenhar(); };
+  area.onpointerup = area.onpointercancel = () => { arrasto = null; area.classList.remove('arrastando'); };
+  // Teclado: setas movem a foto
+  area.onkeydown = e => {
+    const d = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[e.key];
+    if (!d || !fonte) return; e.preventDefault(); ox += d[0]; oy += d[1]; desenhar();
+  };
+  // Girar 90° gera uma nova imagem-fonte já girada
+  async function girar() {
+    const c = document.createElement('canvas'); c.width = h; c.height = w;
+    const x = c.getContext('2d'); x.translate(h, 0); x.rotate(Math.PI / 2); x.drawImage(fonte, 0, 0);
+    await carregar(c.toDataURL('image/jpeg', 0.9));
+  }
+  // Recorte final: o que está dentro da área, em 512×512
+  function exportar(tam = 512) {
+    const c = document.createElement('canvas'); c.width = c.height = tam;
+    c.getContext('2d').drawImage(fonte, -ox / S, -oy / S, V() / S, V() / S, 0, 0, tam, tam);
+    return c.toDataURL('image/jpeg', 0.85);
+  }
+  return {
+    carregar, centralizar, girar, exportar,
+    corte: () => ({ cx: (V() / 2 - ox) / S / w, cy: (V() / 2 - oy) / S / h, zoom: Number(zoom.value) }),
+    original: () => fonte.src,
+    temFoto: () => !!fonte && !removida,
+    foiRemovida: () => removida,
+    remover() { removida = true; fonte = null; raiz.hidden = true; }
+  };
+}
+
+function formPet(p = null, focarFoto = false) {
   const v = p || { vet: {} };
+  let editor = null;
   abrirModal(p ? 'Editar pet' : 'Novo pet', `<form novalidate>
+    <p class="rotulo">Foto</p>
+    <div class="foto-campo">
+      <input id="f-foto" type="file" name="foto" accept="image/*" class="input-arquivo">
+      <label for="f-foto" class="btn btn-pequeno">${ic('add_a_photo')} <span id="rot-foto">${v.foto ? 'Trocar foto' : 'Escolher foto'}</span></label>
+    </div>
+    <div class="editor-foto" id="editor-foto" hidden>
+      <div class="editor-area" tabindex="0" aria-label="Área de recorte. Arraste a foto ou use as setas do teclado para posicionar.">
+        <img class="editor-img" alt="" draggable="false"><div class="editor-mascara"></div>
+      </div>
+      <div class="editor-zoom">${ic('zoom_out')}<input type="range" class="ed-zoom" min="1" max="3" step="0.01" value="1" aria-label="Zoom">${ic('zoom_in')}</div>
+      <div class="editor-botoes">
+        <button type="button" class="btn btn-pequeno" id="ed-girar">${ic('rotate_right')} Girar</button>
+        <button type="button" class="btn btn-pequeno" id="ed-centralizar">${ic('center_focus_strong')} Centralizar</button>
+        <button type="button" class="btn btn-pequeno btn-fantasma" id="ed-remover">${ic('delete')} Remover foto</button>
+      </div>
+      <p class="ajuda">Arraste para posicionar e use o zoom para cortar. O círculo mostra como a foto aparece na ficha e no seletor; nos cards aparece a faixa central.</p>
+    </div>
     <label for="f-nome">Nome *</label><input id="f-nome" name="nome" value="${esc(v.nome)}" required>
     <label for="f-esp">Espécie *</label>
     <select id="f-esp" name="especie">${[['cao', 'Cão'], ['gato', 'Gato'], ['outro', 'Outro']].map(([k, r]) => `<option value="${k}" ${v.especie === k ? 'selected' : ''}>${r}</option>`).join('')}</select>
@@ -1281,8 +1393,6 @@ function formPet(p = null) {
       <div><label class="check" style="margin-top:42px"><input type="checkbox" name="castrado" ${v.castrado ? 'checked' : ''}> Castrado</label></div>
     </div>
     ${p ? '' : `<label for="f-peso">Peso atual (kg)</label><input id="f-peso" name="peso" inputmode="decimal" placeholder="Ex.: 12,4">`}
-    <label for="f-foto">Foto</label><input id="f-foto" type="file" name="foto" accept="image/*">
-    <p class="ajuda">Até 400 KB neste protótipo.</p>
     <label for="f-cond">Condições crônicas e diagnósticos</label>
     <textarea id="f-cond" name="condicoes" placeholder="Uma por linha. Ex.: Doença renal crônica (diagnóstico em 03/2025)">${esc(v.condicoes)}</textarea>
     <label for="f-alerg">Alergias e restrições alimentares</label>
@@ -1300,15 +1410,15 @@ function formPet(p = null) {
     if (!fd.get('nascimento') && !fd.get('idadeAprox')) return erro(form, 'Informe a data de nascimento ou a idade aproximada.', 'nascimento');
     const pesoNum = numero(fd.get('peso'));
     if (pesoNum != null && (isNaN(pesoNum) || pesoNum <= 0 || pesoNum > 150)) return erro(form, 'Peso inválido. Digite em kg (ex.: 12,4).', 'peso');
-    const foto = form.querySelector('[name=foto]').files[0];
-    if (foto && foto.size > 400 * 1024) return erro(form, 'A foto passa de 400 KB. Escolha uma imagem menor.', 'foto');
     const dados = {
       nome, especie: fd.get('especie'), nascimento: fd.get('nascimento') || null, idadeAprox: numero(fd.get('idadeAprox')),
       raca: fd.get('raca').trim(), sexo: fd.get('sexo'), castrado: !!fd.get('castrado'),
       condicoes: fd.get('condicoes').trim(), alergias: fd.get('alergias').trim(),
       vet: { nome: fd.get('vetNome').trim(), clinica: fd.get('vetClinica').trim(), telefone: fd.get('vetTel').trim() }
     };
-    if (foto) dados.foto = await lerArquivo(foto);
+    // Foto: salva o recorte (usado na tela), a original e a posição (para reajustar depois)
+    if (editor.temFoto()) Object.assign(dados, { foto: editor.exportar(), fotoOriginal: editor.original(), fotoCorte: editor.corte() });
+    else if (editor.foiRemovida()) Object.assign(dados, { foto: null, fotoOriginal: null, fotoCorte: null });
     if (p) Object.assign(p, dados);
     else {
       const novo = { id: uid(), cor: PALETA[estado.pets.length % PALETA.length], criadoEm: hoje(), ...dados };
@@ -1316,6 +1426,19 @@ function formPet(p = null) {
       if (pesoNum) estado.evolucao.push({ id: uid(), petId: novo.id, dataHora: agoraISO(), peso: pesoNum, registradoPor: estado.usuario });
       toast(`${nome} cadastrado(a).`);
     }
+  }, corpo => {
+    editor = criarEditorFoto($('#editor-foto', corpo));
+    const campo = $('[name=foto]', corpo), form = $('form', corpo);
+    if (v.foto) editor.carregar(v.fotoOriginal || v.foto, v.fotoCorte).then(() => { if (focarFoto) $('#editor-foto', corpo).scrollIntoView({ block: 'center' }); });
+    campo.onchange = async () => {
+      const file = campo.files[0]; if (!file) return;
+      if (!file.type.startsWith('image/')) return erro(form, 'Escolha um arquivo de imagem (JPG ou PNG).', 'foto');
+      try { await editor.carregar(await reduzirImagem(file)); $('#rot-foto', corpo).textContent = 'Trocar foto'; limparErros(form); }
+      catch (e) { erro(form, 'Não foi possível abrir esta imagem. Tente JPG ou PNG.', 'foto'); }
+    };
+    $('#ed-girar', corpo).onclick = () => editor.girar();
+    $('#ed-centralizar', corpo).onclick = () => editor.centralizar();
+    $('#ed-remover', corpo).onclick = () => { editor.remover(); campo.value = ''; $('#rot-foto', corpo).textContent = 'Escolher foto'; };
   });
 }
 
@@ -1324,7 +1447,8 @@ function fichaPet(id) {
   const p = estado.pets.find(x => x.id === id); if (!p) return;
   const pesoAtual = estado.evolucao.filter(e => e.petId === id && e.peso != null).sort(desc('dataHora'))[0];
   abrirModal(p.nome, `
-    <div class="ficha-hero" style="--cor:${p.cor}">${avatar(p)}</div>
+    <div class="ficha-hero" style="--cor:${p.cor}">${avatar(p)}
+      <button class="btn btn-pequeno ficha-ajustar" data-acao="ajustar-foto" data-id="${p.id}">${ic(p.foto ? 'crop' : 'add_a_photo')} ${p.foto ? 'Ajustar foto' : 'Adicionar foto'}</button></div>
     <div class="stats">
       <div class="stat"><span class="ico">${ic('pets')}</span><small>Espécie</small><strong>${{ cao: 'Cão', gato: 'Gato' }[p.especie] || 'Outro'}</strong></div>
       <div class="stat"><span class="ico">${ic(p.sexo === 'femea' ? 'female' : p.sexo === 'macho' ? 'male' : 'pets')}</span><small>Sexo</small><strong>${{ macho: 'Macho', femea: 'Fêmea' }[p.sexo] || '-'}</strong></div>
@@ -2123,9 +2247,9 @@ const FOTO_SALEM = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAcFB
 function carregarExemplo() {
   const e = estadoVazio(); e.usuario = estado.usuario || 'Você';
   const H = hoje(), d = n => somaDias(H, n);
-  const olivia = { id: uid(), nome: 'Olivia', especie: 'cao', nascimento: somaMeses(H, -147), raca: 'Sem raça definida', sexo: 'femea', castrado: true, foto: FOTO_OLIVIA,
+  const olivia = { id: uid(), nome: 'Olivia', especie: 'cao', nascimento: somaMeses(H, -147), raca: 'Sem raça definida', sexo: 'femea', castrado: true, foto: FOTO_OLIVIA, fotoOriginal: FOTO_OLIVIA,
     condicoes: 'Doença renal crônica (estágio 2)\nArtrose', alergias: 'Frango', vet: { nome: 'Dra. Ana Lima', clinica: 'Clínica Vida Animal', telefone: '(00) 0000-0000' }, cor: PALETA[0], criadoEm: d(-120) };
-  const salem = { id: uid(), nome: 'Salem', especie: 'gato', idadeAprox: 15, raca: 'Sem raça definida', sexo: 'macho', castrado: true, foto: FOTO_SALEM,
+  const salem = { id: uid(), nome: 'Salem', especie: 'gato', idadeAprox: 15, raca: 'Sem raça definida', sexo: 'macho', castrado: true, foto: FOTO_SALEM, fotoOriginal: FOTO_SALEM,
     condicoes: 'Hipertireoidismo', alergias: '', vet: { nome: 'Dr. Paulo Reis', clinica: 'Gatices', telefone: '' }, cor: PALETA[3], criadoEm: d(-60) };
   e.pets = [olivia, salem]; e.petAtivo = olivia.id;
 
@@ -2213,6 +2337,7 @@ const ACOES = {
   'selecionar-pet': ds => { estado.petAtivo = ds.id; ui.mensagens = []; salvar(); render(); },
   'ficha-pet': ds => fichaPet(ds.id),
   'editar-pet': ds => formPet(achar('pets', ds.id)),
+  'ajustar-foto': ds => formPet(achar('pets', ds.id), true),
   'excluir-pet': ds => excluirPet(ds.id),
 
   // Início

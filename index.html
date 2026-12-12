@@ -391,6 +391,19 @@ select{-webkit-appearance:none;appearance:none;background-image:url("data:image/
 /* Campos com sugestões (raça, medicamento, sintoma...): sem a seta do navegador */
 input[list]::-webkit-calendar-picker-indicator{display:none!important}
 
+/* Marcação de resultados de exemplo (simulação da IA) */
+.selo-exemplo{display:flex;gap:6px;align-items:flex-start;background:var(--aviso-fundo);color:var(--aviso);border-radius:12px;padding:10px 12px;font-size:13px;margin-top:10px;font-weight:600}
+.selo-exemplo .ms{font-size:18px;vertical-align:0}
+.selo-ia{margin-left:auto;display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--apagado);background:var(--suave);border-radius:999px;padding:3px 8px}
+.selo-ia .ms{font-size:13px;vertical-align:0}
+.feedback{align-items:center;flex-wrap:wrap}
+.digitando{display:inline-flex;gap:4px;padding:4px 2px}
+.digitando i{width:7px;height:7px;border-radius:50%;background:var(--apagado);animation:pulo 1s infinite ease-in-out}
+.digitando i:nth-child(2){animation-delay:.15s}
+.digitando i:nth-child(3){animation-delay:.3s}
+@keyframes pulo{0%,80%,100%{opacity:.3;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.digitando i{animation:none}}
+
 /* Itens que só aparecem no desktop */
 .marca,.aba-ia{display:none}
 
@@ -525,6 +538,22 @@ details summary{cursor:pointer;color:var(--roxo-texto);font-weight:600;font-size
 <div id="toasts" aria-live="polite"></div>
 
 <script>
+/* =========================================================
+   ONDE A IA ENTRA (procure por "AQUI ENTRA A IA" no código)
+   1. sugerirTipo()      classificar o tipo do documento enviado
+   2. extrairSimulado()  ler o PDF/foto e extrair os dados
+   3. ehUrgente()        reconhecer sinais de urgência no texto
+   4. responderIA()      responder perguntas do tutor
+   5. resumoPeriodo() / resumoConsulta()  redigir os resumos
+   6. enviarIA()         ponto de chamada ao serviço de IA
+   Hoje tudo isso é SIMULADO com regras e valores de exemplo.
+   Na versão real, a chamada vai para um servidor próprio (backend),
+   que guarda a chave da API e conversa com o provedor de IA.
+   Nunca colocar a chave da API no front-end.
+   LGPD: documentos trazem dados pessoais do tutor. Validar com a
+   liderança antes de enviar qualquer dado a um provedor de IA.
+   ========================================================= */
+
 /* =========================================================
    1. UTILIDADES (funções pequenas usadas no app todo)
    ========================================================= */
@@ -1747,7 +1776,10 @@ function formExame(r = null, origem = null, aoSalvar = null) {
 }
 
 /* ---------- 10.5 Upload de documento + organização por IA ---------- */
-// Sugere o tipo pelo nome do arquivo. Na versão real, a IA classifica pelo conteúdo.
+// AQUI ENTRA A IA
+// Classificação do documento. Hoje: adivinha pelo nome do arquivo.
+// Versão real: a IA lê o conteúdo e responde o tipo (exame, receita, laudo, nota, outro),
+// e o tutor confirma no formulário.
 function sugerirTipo(nome) {
   const n = semAcento(nome);
   if (/receita|prescri/.test(n)) return 'receita';
@@ -1759,12 +1791,27 @@ function sugerirTipo(nome) {
 
 // SIMULAÇÃO da extração. Aqui entraria a chamada à API de IA (leitura do PDF/foto + extração).
 // Atenção (LGPD): laudos trazem dados pessoais do tutor. Validar com a liderança antes de enviar a um provedor de IA.
+// AQUI ENTRA A IA
+// Leitura do documento (OCR) e extração dos dados.
+// Hoje: devolve um RESULTADO DE EXEMPLO fixo, por tipo, só para mostrar como a tela fica.
+// Versão real, por exemplo:
+//   const resposta = await fetch('/api/extrair-documento', { method: 'POST', body: arquivo }); // endpoint do nosso backend (a definir)
+//   const campos = await resposta.json(); // [{ rotulo, valor }]
+// Regra: a IA copia os valores como estão no documento, sem interpretar. O tutor revisa antes de usar.
+const EXEMPLOS_EXTRACAO = {
+  exame: { local: 'Laboratório Exemplo', itens: 'Creatinina: 1,8 mg/dL (ref. 0,5 a 1,5) ALTO\nUreia: 62 mg/dL (ref. 21 a 60) ALTO\nFósforo: 4,9 mg/dL (ref. 2,6 a 6,2)' },
+  receita: { local: 'Clínica Exemplo', itens: 'Benazepril 5 mg: 1 comprimido a cada 24 h, uso contínuo\nÔmega 3: 1 cápsula ao dia por 60 dias' },
+  laudo: { local: 'Clínica Exemplo', itens: 'Ultrassom abdominal: rins com dimensões reduzidas (texto de exemplo)' },
+  nota: { local: 'Pet Shop Exemplo', itens: 'Consulta: R$ 180,00\nBioquímico: R$ 120,00' },
+  outro: { local: '', itens: '' }
+};
 function extrairSimulado(docTipo, data) {
+  const ex = EXEMPLOS_EXTRACAO[docTipo] || EXEMPLOS_EXTRACAO.outro;
   return [
     { rotulo: 'Tipo de documento', valor: DOC_TIPOS[docTipo] },
     { rotulo: 'Data do documento', valor: fmtData(data) },
-    { rotulo: 'Laboratório ou clínica', valor: '' },
-    { rotulo: 'Itens e valores (como no laudo)', valor: '', longo: true }
+    { rotulo: 'Laboratório ou clínica', valor: ex.local },
+    { rotulo: 'Itens e valores (como no laudo)', valor: ex.itens, longo: true }
   ];
 }
 
@@ -1794,7 +1841,7 @@ function formUpload(tipoPadrao = '') {
       try { dataUrl = await lerArquivo(f); } catch (e) { falha = `Não foi possível ler "${f.name}". Preencha os dados à mão.`; }
       const r = { id: uid(), petId: estado.petAtivo, tipo: 'documento', data, docTipo,
         arquivo: { nome: f.name, mime: f.type, tamanho: f.size, dataUrl },
-        extraido: extrairSimulado(docTipo, data), falhaLeitura: falha, revisado: false,
+        extraido: extrairSimulado(docTipo, data), extraidoExemplo: !falha, falhaLeitura: falha, revisado: false,
         registradoPor: estado.usuario, criadoEm: agoraISO() };
       estado.registros.push(r); novos.push(r);
       if (duplicado) toast(`"${f.name}" parece já ter sido enviado antes.`);
@@ -1834,6 +1881,7 @@ function revisarDocumento(id) {
       <div class="revisao-doc">${previewArquivo(r.arquivo, 520)}</div>
       <div class="revisao-campos">
         ${r.falhaLeitura ? `<p class="aviso">${esc(r.falhaLeitura)}</p>` : `<p class="nota">Compare com o documento ao lado. Corrija ou descarte o que estiver errado.</p>`}
+        ${r.extraidoExemplo && !r.revisado ? `<p class="selo-exemplo">${ic('science')} Resultado de exemplo. Na versão final, a IA preenche estes campos lendo o documento.</p>` : ''}
         <p class="nota-info">${ic('info')} Basta confirmar tipo e data. Os outros campos são opcionais.</p>
         <label for="v-tipo">Tipo do documento *</label>
         <select id="v-tipo" name="docTipo">${Object.entries(DOC_TIPOS).map(([k, t]) => `<option value="${k}" ${r.docTipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -2021,11 +2069,15 @@ function formPular(ds) {
 }
 
 /* =========================================================
-   12. ASSISTENTE IA (simulado)
+   12. ASSISTENTE IA (simulado: veja "AQUI ENTRA A IA")
    Responde só com os dados cadastrados e revisados, e mostra as fontes.
    Na versão real, responderIA() vira uma chamada à API de IA,
    enviando os dados do pet como contexto e as mesmas regras abaixo.
    ========================================================= */
+// AQUI ENTRA A IA
+// Reconhecer sinais de urgência. Hoje: procura palavras de uma lista fixa.
+// Versão real: a IA classifica o texto (urgente / não urgente), com uma lista de sinais
+// definida e validada por veterinário. Na dúvida, a resposta deve ser "procure atendimento".
 // Palavras de urgência: lista PROVISÓRIA, precisa ser validada por veterinário
 const URGENCIA = ['convuls', 'nao respira', 'falta de ar', 'dificuldade para respirar', 'sangramento', 'sangrando', 'desmai', 'envenen', 'atropel', 'nao consegue levantar', 'vomitando sangue', 'engoliu', 'abdomen inchado', 'barriga inchada'];
 // Pedidos fora do limite: diagnóstico, dose, mudança de tratamento
@@ -2041,6 +2093,12 @@ function htmlUrgencia() {
 const fonte = (rotulo, aba) => `<button class="chip fonte" data-acao="ir-aba" data-aba="${aba}">${ic('north_east')} ${rotulo}</button>`;
 const bloco = (titulo, conteudo) => `<div class="bloco"><strong>${titulo}</strong>${conteudo}</div>`;
 
+// AQUI ENTRA A IA
+// Responder perguntas do tutor. Hoje: regras simples por palavra-chave.
+// Versão real: o backend envia à IA a pergunta + os dados REVISADOS do pet (contexto)
+// + as regras: responder só com esses dados, citar a fonte de cada informação,
+// nunca diagnosticar, prescrever ou sugerir dose, e orientar procurar o veterinário quando houver urgência.
+// As checagens de urgência e de pedidos proibidos abaixo devem continuar ANTES da IA, como proteção.
 function responderIA(pergunta) {
   const t = semAcento(pergunta), p = pet();
   if (!p) return { html: 'Cadastre um pet primeiro.' };
@@ -2052,6 +2110,9 @@ function responderIA(pergunta) {
     <p>Posso guardar sua pergunta para você levar na próxima consulta.</p>
     <button class="btn btn-pequeno" data-acao="add-pergunta-texto" data-texto="${esc(pergunta)}">Guardar para a consulta</button>` };
 
+  // AQUI ENTRA A IA
+  // Entender registros escritos em linguagem natural. Hoje: expressão regular só para peso.
+  // Versão real: a IA identifica o que o tutor relatou (peso, sintoma, apetite) e PROPÕE o registro; o tutor confirma.
   // Ação proposta (hipótese a validar): "ele pesou 12 kg hoje" -> oferece registrar
   const m = t.match(/pes(ou|a|ando)\D{0,12}(\d+(?:[.,]\d+)?)\s*(kg|quilo)/);
   if (m) { const v = numero(m[2]); return { html: `<p>Quer registrar o peso de <strong>${fmtNum(v)} kg</strong> agora?</p>
@@ -2111,6 +2172,10 @@ function avisoPendentes() {
   return n ? `<p class="citacao">Há ${n} documento(s) não revisado(s) fora desta resposta. <button class="link" data-acao="ir-aba" data-aba="historico">Revisar</button></p>` : '';
 }
 
+// AQUI ENTRA A IA
+// Redigir os resumos. Hoje: o texto é montado por código a partir dos dados.
+// Versão real: o código continua separando os dados (o que entra e o que não entra),
+// e a IA só redige o texto em linguagem simples, sem acrescentar nenhuma informação que não esteja nos dados.
 // Resumo de período: só dados cadastrados e revisados, com lacunas explícitas
 function resumoPeriodo(desde, titulo) {
   const evo = doPet(estado.evolucao).filter(e => e.dataHora.slice(0, 10) >= desde).sort(asc('dataHora'));
@@ -2142,6 +2207,7 @@ function resumoPeriodo(desde, titulo) {
   return h;
 }
 
+// AQUI ENTRA A IA (mesma regra dos resumos: a IA redige, os dados vêm do código)
 // Resumo para consulta: tudo desde a última consulta + perguntas para o veterinário
 function resumoConsulta() {
   const ultima = doPet(estado.registros).filter(r => r.tipo === 'consulta').sort(desc('data'))[0];
@@ -2173,11 +2239,25 @@ function abrirIA(pergunta) {
   if (pergunta) enviarIA(pergunta); else renderIA();
   setTimeout(() => $('#ia-texto').focus(), 50);
 }
+// AQUI ENTRA A IA
+// Ponto de chamada do assistente. Hoje: espera 0,7 s e usa responderIA() (simulação).
+// Versão real, por exemplo:
+//   const resposta = await fetch('/api/assistente', {          // endpoint do nosso backend (a definir)
+//     method: 'POST', headers: { 'Content-Type': 'application/json' },
+//     body: JSON.stringify({ petId: estado.petAtivo, pergunta: texto })
+//   });
+//   const { html, fontes } = await resposta.json();
+// Tratar erro de rede: mostrar "Não consegui responder agora. Tente de novo." e manter a pergunta.
 function enviarIA(texto) {
   ui.mensagens.push({ de: 'eu', html: esc(texto) });
-  const r = responderIA(texto);
-  ui.mensagens.push({ de: 'ia', html: r.html, classe: r.classe || '', id: uid(), pergunta: texto });
+  const espera = { de: 'ia', html: `<span class="digitando" aria-label="Assistente escrevendo"><i></i><i></i><i></i></span>` };
+  ui.mensagens.push(espera);
   renderIA();
+  setTimeout(() => {
+    const r = responderIA(texto);
+    Object.assign(espera, { html: r.html, classe: r.classe || '', id: uid(), pergunta: texto });
+    renderIA();
+  }, 700);
 }
 function renderIA() {
   const p = pet();
@@ -2187,7 +2267,8 @@ function renderIA() {
       ${m.de === 'ia' && m.id ? `<div class="feedback" aria-label="Avaliar resposta">
         <button data-acao="feedback" data-id="${m.id}" data-v="util">${ic('thumb_up')} Útil</button>
         <button data-acao="feedback" data-id="${m.id}" data-v="nao-util">${ic('thumb_down')} Não útil</button>
-        <button data-acao="feedback" data-id="${m.id}" data-v="erro">${ic('report')} Tem um erro</button></div>` : ''}
+        <button data-acao="feedback" data-id="${m.id}" data-v="erro">${ic('report')} Tem um erro</button>
+        <span class="selo-ia" title="Na versão final, esta resposta vem da IA">${ic('science')} Exemplo simulado</span></div>` : ''}
     </div>`).join('')
     : `<div class="msg ia"><p>Olá! Eu organizo e resumo as informações ${p ? 'de ' + esc(p.nome) : 'do seu pet'}.</p>
        <p>Posso: resumir um período, preparar a próxima consulta e dizer o último peso, exames, vacinas e remédios em uso.</p>
@@ -2287,7 +2368,7 @@ function carregarExemplo() {
       extraido: [{ rotulo: 'Tipo de documento', valor: 'Exame' }, { rotulo: 'Data do documento', valor: fmtData(d(-35)) }, { rotulo: 'Laboratório ou clínica', valor: 'Lab Pet' }, { rotulo: 'Itens e valores (como no laudo)', valor: 'Exemplo fictício: Creatinina 2,1 mg/dL (ref. 0,5 a 1,5) H\nUreia 78 mg/dL (ref. 21 a 60) H' }],
       revisado: true, registradoPor: e.usuario },
     { id: uid(), petId: olivia.id, tipo: 'documento', data: d(-3), docTipo: 'exame', arquivo: { nome: 'hemograma-dezembro.pdf', mime: 'application/pdf', tamanho: 0, dataUrl: null },
-      extraido: extrairSimulado('exame', d(-3)), revisado: false, registradoPor: e.usuario },
+      extraido: extrairSimulado('exame', d(-3)), extraidoExemplo: true, revisado: false, registradoPor: e.usuario },
     { id: uid(), petId: olivia.id, tipo: 'vacina', data: d(-345), vacinaNome: 'V10', vacinaDose: 'Reforço anual', vet: 'Clínica Vida Animal', revisado: true, registradoPor: e.usuario },
     { id: uid(), petId: salem.id, tipo: 'consulta', data: d(-45), vet: 'Dr. Paulo Reis', motivo: 'Perda de peso', orientacoes: 'Iniciar metimazol 2,5 mg 2x ao dia. Reavaliar em 6 semanas.', revisado: true, registradoPor: e.usuario }
   ];

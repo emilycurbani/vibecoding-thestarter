@@ -1,18 +1,15 @@
 /* script.js - Lógica da app PetCareAI.
-   Onde diz "// AQUI ENTRA A IA" é o ponto de ligação à IA.
-   Hoje esse ponto está SIMULADO (mostra um resultado de exemplo). */
+   A app fala com a IA pela Netlify Function /.netlify/functions/chat
+   (código em netlify/functions/chat.js). O front-end NUNCA guarda a chave
+   da API: ela vive só no servidor (process.env.OPENAI_API_KEY). */
 
 /* =========================================================
-   ONDE A IA ENTRA (procure por "AQUI ENTRA A IA" no código)
-   1. sugerirTipo()      classificar o tipo do documento enviado
-   2. extrairSimulado()  ler o PDF/foto e extrair os dados
-   3. ehUrgente()        reconhecer sinais de urgência no texto
-   4. responderIA()      responder perguntas do tutor
-   5. resumoPeriodo() / resumoConsulta()  redigir os resumos
-   6. enviarIA()         ponto de chamada ao serviço de IA
-   Hoje tudo isso é SIMULADO com regras e valores de exemplo.
-   Na versão real, a chamada vai para um servidor próprio (backend),
-   que guarda a chave da API e conversa com o provedor de IA.
+   ONDE A IA ENTRA (ligação real ao serviço)
+   1. chamarBackend()   fala com /.netlify/functions/chat
+   2. enviarIA()        envia a pergunta do tutor + o contexto dos dados -> resposta em texto
+   3. extrairComIA()    envia a foto do documento -> dados extraídos em JSON
+   O que NÃO depende da IA fica no código, como proteção:
+   urgência, pedidos fora do limite e os resumos locais.
    Nunca colocar a chave da API no front-end.
    LGPD: documentos trazem dados pessoais do tutor. Validar com a
    liderança antes de enviar qualquer dado a um provedor de IA.
@@ -1253,15 +1250,11 @@ function sugerirTipo(nome) {
   return 'outro';
 }
 
-// SIMULAÇÃO da extração. Aqui entraria a chamada à API de IA (leitura do PDF/foto + extração).
-// Atenção (LGPD): laudos trazem dados pessoais do tutor. Validar com a liderança antes de enviar a um provedor de IA.
-// AQUI ENTRA A IA
-// Leitura do documento (OCR) e extração dos dados.
-// Hoje: devolve um RESULTADO DE EXEMPLO fixo, por tipo, só para mostrar como a tela fica.
-// Versão real, por exemplo:
-//   const resposta = await fetch('/api/extrair-documento', { method: 'POST', body: arquivo }); // endpoint do nosso backend (a definir)
-//   const campos = await resposta.json(); // [{ rotulo, valor }]
+// Extração dos dados do documento: a chamada real à IA está em extrairComIA()
+// (envia a foto para /.netlify/functions/chat e recebe os itens em JSON).
+// A função abaixo (extrairSimulado) ficou só para os dados de DEMONSTRAÇÃO.
 // Regra: a IA copia os valores como estão no documento, sem interpretar. O tutor revisa antes de usar.
+// Atenção (LGPD): laudos trazem dados pessoais do tutor. Validar com a liderança antes de enviar a um provedor de IA.
 const EXEMPLOS_EXTRACAO = {
   exame: { local: 'Laboratório Exemplo', itens: 'Creatinina: 1,8 mg/dL (ref. 0,5 a 1,5) ALTO\nUreia: 62 mg/dL (ref. 21 a 60) ALTO\nFósforo: 4,9 mg/dL (ref. 2,6 a 6,2)' },
   receita: { local: 'Clínica Exemplo', itens: 'Benazepril 5 mg: 1 comprimido a cada 24 h, uso contínuo\nÔmega 3: 1 cápsula ao dia por 60 dias' },
@@ -1276,6 +1269,28 @@ function extrairSimulado(docTipo, data) {
     { rotulo: 'Data do documento', valor: fmtData(data) },
     { rotulo: 'Laboratório ou clínica', valor: ex.local },
     { rotulo: 'Itens e valores (como no laudo)', valor: ex.itens, longo: true }
+  ];
+}
+
+/* ---------- Ligação à IA na extração de documentos ---------- */
+// Envia a foto do documento para /.netlify/functions/chat e recebe os dados (JSON).
+// Só fotos (imagens) podem ser lidas pela IA nesta versão; PDF ainda não.
+async function extrairComIA(docTipo, data, arquivo) {
+  if (!arquivo?.dataUrl || !arquivo.mime?.startsWith('image/')) {
+    throw new Error(arquivo?.mime === 'application/pdf'
+      ? 'Leitura automática de PDF ainda não disponível. Preencha os campos à mão.'
+      : 'Não foi possível ler o ficheiro para extração automática.');
+  }
+  const dados = await chamarBackend({ tarefa: 'extrair', docTipo, data, arquivo: arquivo.dataUrl });
+  if (!Array.isArray(dados.itens)) throw new Error('Resposta inválida da IA.');
+  return dados.itens;
+}
+
+// Campos fixos que abrem a revisão (tipo e data do documento)
+function camposBase(docTipo, data) {
+  return [
+    { rotulo: 'Tipo de documento', valor: DOC_TIPOS[docTipo] },
+    { rotulo: 'Data do documento', valor: fmtData(data) }
   ];
 }
 
@@ -1301,11 +1316,17 @@ function formUpload(tipoPadrao = '') {
     const novos = [];
     for (const f of files) {
       const duplicado = doPet(estado.registros).some(r => r.arquivo?.nome === f.name && r.arquivo?.tamanho === f.size);
-      let dataUrl = null, falha = null;
-      try { dataUrl = await lerArquivo(f); } catch (e) { falha = `Não foi possível ler "${f.name}". Preencha os dados à mão.`; }
+      const arquivo = { nome: f.name, mime: f.type, tamanho: f.size, dataUrl: null };
+      let falha = null, itens = [];
+      try { arquivo.dataUrl = await lerArquivo(f); } catch (e) { falha = `Não foi possível ler "${f.name}". Preencha os dados à mão.`; }
+      // AQUI ENTRA A IA: extração dos dados do documento (resposta em JSON)
+      if (!falha) {
+        try { itens = await extrairComIA(docTipo, data, arquivo); }
+        catch (e) { falha = e.message || `Não consegui extrair os dados de "${f.name}". Preencha à mão.`; }
+      }
       const r = { id: uid(), petId: estado.petAtivo, tipo: 'documento', data, docTipo,
-        arquivo: { nome: f.name, mime: f.type, tamanho: f.size, dataUrl },
-        extraido: extrairSimulado(docTipo, data), extraidoExemplo: !falha, falhaLeitura: falha, revisado: false,
+        arquivo,
+        extraido: [...camposBase(docTipo, data), ...itens], extraidoExemplo: false, falhaLeitura: falha, revisado: false,
         registradoPor: estado.usuario, criadoEm: agoraISO() };
       estado.registros.push(r); novos.push(r);
       if (duplicado) toast(`"${f.name}" parece já ter sido enviado antes.`);
@@ -1533,11 +1554,73 @@ function formPular(ds) {
 }
 
 /* =========================================================
-   12. ASSISTENTE IA (simulado: veja "AQUI ENTRA A IA")
-   Responde só com os dados cadastrados e revisados, e mostra as fontes.
-   Na versão real, responderIA() vira uma chamada à API de IA,
-   enviando os dados do pet como contexto e as mesmas regras abaixo.
+   12. ASSISTENTE IA
+   Responde com os dados cadastrados e revisados do pet.
+   As respostas vêm da IA (/.netlify/functions/chat). O código local
+   mantém as proteções (urgência, pedidos fora do limite), que correm
+   ANTES de chamar a IA.
    ========================================================= */
+
+/* ---------- 12.0 Ligação à IA (Netlify Function) ---------- */
+// Fala com a função do servidor. A chave da API fica lá, nunca aqui no front-end.
+async function chamarBackend(corpo) {
+  const r = await fetch('/.netlify/functions/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(corpo)
+  });
+  const dados = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(dados.erro || `O servidor não respondeu (${r.status}).`);
+  if (dados.erro) throw new Error(dados.erro);
+  return dados;
+}
+
+// Transforma o texto simples devolvido pela IA em HTML seguro (parágrafos e listas)
+function textoIA(t) {
+  const linhas = String(t || '').trim().split('\n');
+  let html = '', lista = false;
+  for (const bruta of linhas) {
+    const l = bruta.trim();
+    const item = l.match(/^[-*•]\s+(.*)$/);
+    if (item) { if (!lista) { html += '<ul>'; lista = true; } html += `<li>${esc(item[1])}</li>`; }
+    else { if (lista) { html += '</ul>'; lista = false; } if (l) html += `<p>${esc(l)}</p>`; }
+  }
+  if (lista) html += '</ul>';
+  return html || '<p>(sem resposta)</p>';
+}
+
+// Reúne os dados REVISADOS do pet num texto simples para dar contexto à IA
+function contextoPet() {
+  const p = pet(); if (!p) return '';
+  const l = [];
+  l.push(`Animal: ${p.nome}${p.especie ? ' (' + p.especie + (p.raca ? ', ' + p.raca : '') + ')' : ''}.`);
+  const pesos = ultimoPeso();
+  if (pesos.length) l.push(`Último peso: ${fmtNum(pesos[0].peso)} kg em ${fmtData(pesos[0].dataHora)}.`);
+  const ativos = doPet(estado.tratamentos).filter(t => t.status === 'ativo');
+  if (ativos.length) l.push('Medicamentos em uso: ' + ativos.map(t => `${t.nome} (${fmtDose(t)}, às ${horariosDo(t).join(', ')})`).join('; ') + '.');
+  const regs = doPet(estado.registros).filter(r => r.tipo !== 'documento' || r.revisado).sort(desc('data')).slice(0, 25);
+  if (regs.length) {
+    l.push('Histórico (mais recente primeiro):');
+    regs.forEach(r => {
+      let linha = `- ${fmtData(r.data)}: ${tituloReg(r)}`;
+      if (r.observacoes) linha += ` — ${r.observacoes}`;
+      if (r.orientacoes) linha += ` — orientações: ${r.orientacoes}`;
+      const extra = (r.extraido || []).slice(2).filter(c => c.valor).map(c => `${c.rotulo}: ${c.valor}`);
+      if (extra.length) linha += ` — dados extraídos: ${extra.join('; ')}`;
+      l.push(linha);
+    });
+  }
+  const prox = proximosCompromissos(30);
+  if (prox.length) l.push('Próximos compromissos: ' + prox.map(c => `${TIPOS_COMP[c.tipo] || c.tipo} em ${fmtData(c.data)}`).join('; ') + '.');
+  return l.join('\n');
+}
+
+// Mostra de imediato uma resposta local (usado nas proteções, sem chamar a IA)
+function pushRespostaIA(html, classe, pergunta) {
+  ui.mensagens.push({ de: 'ia', html, classe: classe || '', id: uid(), pergunta });
+  renderIA();
+}
+
 // AQUI ENTRA A IA
 // Reconhecer sinais de urgência. Hoje: procura palavras de uma lista fixa.
 // Versão real: a IA classifica o texto (urgente / não urgente), com uma lista de sinais
@@ -1557,12 +1640,9 @@ function htmlUrgencia() {
 const fonte = (rotulo, aba) => `<button class="chip fonte" data-acao="ir-aba" data-aba="${aba}">${ic('north_east')} ${rotulo}</button>`;
 const bloco = (titulo, conteudo) => `<div class="bloco"><strong>${titulo}</strong>${conteudo}</div>`;
 
-// AQUI ENTRA A IA
-// Responder perguntas do tutor. Hoje: regras simples por palavra-chave.
-// Versão real: o backend envia à IA a pergunta + os dados REVISADOS do pet (contexto)
-// + as regras: responder só com esses dados, citar a fonte de cada informação,
-// nunca diagnosticar, prescrever ou sugerir dose, e orientar procurar o veterinário quando houver urgência.
-// As checagens de urgência e de pedidos proibidos abaixo devem continuar ANTES da IA, como proteção.
+// Regras locais antigas do assistente (por palavra-chave). Ficam como referência e
+// para uso offline; o caminho normal da conversa chama a IA em enviarIA().
+// As checagens de urgência e de pedidos proibidos continuam a correr ANTES da IA, como proteção.
 function responderIA(pergunta) {
   const t = semAcento(pergunta), p = pet();
   if (!p) return { html: 'Cadastre um pet primeiro.' };
@@ -1703,25 +1783,37 @@ function abrirIA(pergunta) {
   if (pergunta) enviarIA(pergunta); else renderIA();
   setTimeout(() => $('#ia-texto').focus(), 50);
 }
-// AQUI ENTRA A IA
-// Ponto de chamada do assistente. Hoje: espera 0,7 s e usa responderIA() (simulação).
-// Versão real, por exemplo:
-//   const resposta = await fetch('/api/assistente', {          // endpoint do nosso backend (a definir)
-//     method: 'POST', headers: { 'Content-Type': 'application/json' },
-//     body: JSON.stringify({ petId: estado.petAtivo, pergunta: texto })
-//   });
-//   const { html, fontes } = await resposta.json();
-// Tratar erro de rede: mostrar "Não consegui responder agora. Tente de novo." e manter a pergunta.
+// Ponto de chamada do assistente. Envia a pergunta + o contexto dos dados para
+// /.netlify/functions/chat (a chave da API fica no servidor, não aqui).
+// As proteções locais abaixo correm ANTES da IA e não enviam nada para a OpenAI.
 function enviarIA(texto) {
   ui.mensagens.push({ de: 'eu', html: esc(texto) });
+
+  // 1. Urgência: nunca vai para a IA, responde logo com orientação de procurar o veterinário.
+  if (ehUrgente(texto)) return pushRespostaIA(htmlUrgencia(), 'urgencia', texto);
+
+  const p = pet();
+  if (!p) return pushRespostaIA('<p>Cadastre um pet primeiro.</p>', '', texto);
+
+  // 2. Pedidos fora do limite (diagnóstico, dose, mudança de tratamento): resposta local fixa.
+  if (PROIBIDO.some(k => semAcento(texto).includes(k))) return pushRespostaIA(`
+    <p>Não posso indicar diagnóstico, dose ou mudança de tratamento. Essa decisão é do veterinário que acompanha ${esc(p.nome)}.</p>
+    <p>Posso guardar sua pergunta para você levar na próxima consulta.</p>
+    <button class="btn btn-pequeno" data-acao="add-pergunta-texto" data-texto="${esc(texto)}">Guardar para a consulta</button>`, '', texto);
+
+  // 3. Se o tutor relatou um peso, a app propõe o registro (ação local, sem IA).
+  const m = semAcento(texto).match(/pes(ou|a|ando)\D{0,12}(\d+(?:[.,]\d+)?)\s*(kg|quilo)/);
+  if (m) { const v = numero(m[2]); return pushRespostaIA(`<p>Quer registrar o peso de <strong>${fmtNum(v)} kg</strong> agora?</p>
+    <div class="acoes"><button class="btn btn-pequeno btn-primario" data-acao="ia-registrar-peso" data-peso="${v}">Registrar peso</button></div>`, '', texto); }
+
+  // Loading state: mostra a bolha "escrevendo" enquanto a IA responde.
   const espera = { de: 'ia', html: `<span class="digitando" aria-label="Assistente escrevendo"><i></i><i></i><i></i></span>` };
-  ui.mensagens.push(espera);
-  renderIA();
-  setTimeout(() => {
-    const r = responderIA(texto);
-    Object.assign(espera, { html: r.html, classe: r.classe || '', id: uid(), pergunta: texto });
-    renderIA();
-  }, 700);
+  ui.mensagens.push(espera); renderIA();
+
+  // AQUI ENTRA A IA: chamada real ao servidor com a pergunta + o contexto dos dados.
+  chamarBackend({ tarefa: 'assistente', pergunta: texto, contexto: contextoPet() })
+    .then(dados => { Object.assign(espera, { html: textoIA(dados.texto), classe: '', id: uid(), pergunta: texto }); renderIA(); })
+    .catch(erro => { Object.assign(espera, { html: `<p class="erro-ia">${ic('error')} Não consegui responder agora. ${esc(erro.message || 'Verifique a ligação e tente de novo.')}</p>`, classe: '', id: uid(), pergunta: texto }); renderIA(); });
 }
 function renderIA() {
   const p = pet();
@@ -1732,7 +1824,7 @@ function renderIA() {
         <button data-acao="feedback" data-id="${m.id}" data-v="util">${ic('thumb_up')} Útil</button>
         <button data-acao="feedback" data-id="${m.id}" data-v="nao-util">${ic('thumb_down')} Não útil</button>
         <button data-acao="feedback" data-id="${m.id}" data-v="erro">${ic('report')} Tem um erro</button>
-        <span class="selo-ia" title="Na versão final, esta resposta vem da IA">${ic('science')} Exemplo simulado</span></div>` : ''}
+        <span class="selo-ia" title="Resposta gerada pela IA">${ic('auto_awesome')} Resposta da IA</span></div>` : ''}
     </div>`).join('')
     : `<div class="msg ia"><p>Olá! Eu organizo e resumo as informações ${p ? 'de ' + esc(p.nome) : 'do seu pet'}.</p>
        <p>Posso: resumir um período, preparar a próxima consulta e dizer o último peso, exames, vacinas e remédios em uso.</p>

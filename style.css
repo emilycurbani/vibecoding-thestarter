@@ -235,6 +235,8 @@ fieldset{border:0;padding:0;margin:0}
 .msg.ia p+p,.msg.ia .bloco{margin-top:8px}
 .msg.ia ul{margin:4px 0 0;padding-left:18px}
 .msg.urgencia{border:2px solid var(--perigo)}
+.msg.ia .erro-ia{display:flex;gap:6px;align-items:flex-start;color:var(--perigo)}
+.msg.ia .erro-ia .ms{font-size:16px;vertical-align:0}
 .bloco strong{display:block;font-size:13px}
 .fonte{background:var(--suave);color:var(--roxo-texto);margin:8px 4px 0 0}
 .feedback{display:flex;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--linha)}

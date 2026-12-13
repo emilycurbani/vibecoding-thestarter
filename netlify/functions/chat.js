@@ -149,15 +149,26 @@ async function chamarGemini(apiKey, { system, partes, json = false }) {
     contents: [{ role: 'user', parts: partes }]
   };
   if (json) body.generationConfig = { responseMimeType: 'application/json' };
-  const r = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify(body)
-  });
-  const dados = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(dados?.error?.message || `Erro ${r.status} do Gemini.`);
-  const partesResposta = dados?.candidates?.[0]?.content?.parts || [];
-  return partesResposta.map(p => p.text || '').join('').trim();
+
+  // Se o Gemini estiver sobrecarregado (429/503), repete algumas vezes antes de desistir.
+  let ultimoErro;
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify(body)
+    });
+    const dados = await r.json().catch(() => ({}));
+    if (r.ok) {
+      const partesResposta = dados?.candidates?.[0]?.content?.parts || [];
+      return partesResposta.map(p => p.text || '').join('').trim();
+    }
+    ultimoErro = new Error(dados?.error?.message || `Erro ${r.status} do Gemini.`);
+    // Só vale a pena repetir em casos de sobrecarga/limite; outros erros são definitivos.
+    if (r.status !== 429 && r.status !== 503) throw ultimoErro;
+    await new Promise(res => setTimeout(res, 800 * (tentativa + 1)));
+  }
+  throw ultimoErro;
 }
 
 // Converte o data URL da imagem ("data:image/jpeg;base64,...") no formato do Gemini.

@@ -51,7 +51,7 @@ Não inventes resultados, datas, diagnósticos, medicamentos ou qualquer outra i
 
 Se não encontrares a informação solicitada, informa claramente o tutor.
 
-Sempre que possível, indica a origem dos dados utilizados, incluindo o nome do exame e a data do registo, quando disponíveis.
+Indica sempre a origem de cada informação que apresentares, mencionando o nome do exame ou registo e a data correspondente. Se não conseguires identificar a origem de um dado, di-lo de forma clara.
 
 ## 3. Análise e comparação de exames
 
@@ -81,7 +81,7 @@ Perante relatos de sintomas preocupantes, recomenda que procure orientação vet
 
 As respostas devem ser:
 - Directas e objectivas.
-- Escritas em português europeu.
+- Escritas em português do Brasil.
 - Simples e acessíveis a pessoas sem formação veterinária.
 - Organizadas em parágrafos curtos ou listas, quando adequado.
 - Focadas na pergunta do tutor.
@@ -127,10 +127,13 @@ Regras:
 - Lê o documento e copia os dados EXACTAMENTE como aparecem. Não interpretes, não diagnostiques e não inventes.
 - Preserva os nomes dos parâmetros, os valores e as unidades de medida.
 - Devolve APENAS um objecto JSON válido, sem texto à volta, no formato:
-  { "itens": [ { "rotulo": "Nome do parâmetro ou campo", "valor": "valor como está no documento" } ] }
+  { "itens": [ { "rotulo": "Nome do parâmetro ou campo", "valor": "valor como está no documento" } ], "data": "AAAA-MM-DD", "paciente": "nome do paciente" }
+- "data": a data do documento convertida para o formato AAAA-MM-DD. Se não houver data legível, usa "".
+- "paciente": o nome do animal/paciente indicado no documento (normalmente após "Paciente:"). Se não houver, usa "".
+- NÃO incluas a data do documento nem o nome do paciente na lista "itens": eles já vão nos campos próprios.
 - Cria um item por dado (por exemplo, num exame, um item por parâmetro analisado).
 - Não incluas diagnóstico, interpretação nem recomendação.
-- Se não conseguires ler o documento, devolve { "itens": [] }.`;
+- Se não conseguires ler o documento, devolve { "itens": [], "data": "", "paciente": "" }.`;
 
 // Resposta JSON com os cabeçalhos certos.
 function resposta(statusCode, corpo) {
@@ -179,28 +182,47 @@ function dadosImagem(dataUrl) {
 
 // Monta as partes da mensagem de extração (foto do documento + instruções).
 function conteudoDocumento(corpo) {
-  const instrucoes = `Tipo de documento indicado: ${corpo.docTipo || 'não indicado'}. Data indicada: ${corpo.data || 'não indicada'}. Extrai os dados do documento em anexo.`;
+  const instrucoes = `Tipo de documento indicado: ${corpo.docTipo || 'não indicado'}. Lê o documento em anexo e extrai os dados, a data do documento e o nome do paciente.`;
   const img = dadosImagem(corpo.arquivo);
   // Só imagens (fotos) podem ser lidas pela IA nesta versão.
   if (img) return [{ text: instrucoes }, { inlineData: img }];
-  return [{ text: `${instrucoes}\n\n(Não foi enviada nenhuma imagem legível. Devolve { "itens": [] }.)` }];
+  return [{ text: `${instrucoes}\n\n(Não foi enviada nenhuma imagem legível. Devolve { "itens": [], "data": "", "paciente": "" }.)` }];
 }
 
-// Converte a resposta da IA em itens { rotulo, valor }. Tolerante a cercas de código.
-function interpretarItens(texto) {
+// Normaliza uma data para o formato AAAA-MM-DD (aceita "10/12/2026", "2026-12-10"...). Vazio se não der.
+function normalizarData(v) {
+  const s = String(v || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/.exec(s);
+  if (m) {
+    const d = m[1].padStart(2, '0'), mes = m[2].padStart(2, '0');
+    const ano = m[3].length === 2 ? '20' + m[3] : m[3];
+    return `${ano}-${mes}-${d}`;
+  }
+  return '';
+}
+
+// Converte a resposta da IA em { itens, data, paciente }. Tolerante a cercas de código.
+function interpretarExtracao(texto) {
   let t = String(texto || '').trim();
   t = t.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
   let dados;
-  try { dados = JSON.parse(t); } catch { return []; }
-  const itens = Array.isArray(dados) ? dados : dados?.itens;
-  if (!Array.isArray(itens)) return [];
-  return itens
+  try { dados = JSON.parse(t); } catch { return { itens: [], data: '', paciente: '' }; }
+  const lista = Array.isArray(dados) ? dados : dados?.itens;
+  const itens = Array.isArray(lista) ? lista
     .filter(i => i && (i.rotulo || i.valor))
     .slice(0, 60)
     .map(i => {
       const valor = String(i.valor ?? '');
       return { rotulo: String(i.rotulo || 'Dado').slice(0, 80), valor: valor.slice(0, 2000), longo: valor.includes('\n') || undefined };
-    });
+    }) : [];
+  const obj = dados && !Array.isArray(dados) ? dados : {};
+  return {
+    itens,
+    data: normalizarData(obj.data),
+    paciente: String(obj.paciente || '').trim().slice(0, 120)
+  };
 }
 
 exports.handler = async (event) => {
@@ -216,7 +238,8 @@ exports.handler = async (event) => {
     // Tarefa 2: extrair as informações de um documento (resposta em JSON).
     if (corpo.tarefa === 'extrair') {
       const texto = await chamarGemini(apiKey, { system: SYSTEM_EXTRACAO, partes: conteudoDocumento(corpo), json: true });
-      return resposta(200, { itens: interpretarItens(texto) });
+      const dados = interpretarExtracao(texto);
+      return resposta(200, { itens: dados.itens, data: dados.data, paciente: dados.paciente });
     }
 
     // Tarefa 1 (por omissão): responder ao tutor (resposta em texto/lista).

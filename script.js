@@ -61,6 +61,8 @@ const COMPORTAMENTOS = ['Apático', 'Agitado', 'Escondido', 'Normal'];
 const SINTOMAS = ['Vômito', 'Diarreia', 'Tosse', 'Mancando', 'Coceira', 'Espirros', 'Falta de ar', 'Convulsão', 'Sangue na urina', 'Perda de equilíbrio'];
 const STATUS_DOSE = { pendente: 'Pendente', dada: 'Dada', atrasada: 'Atrasada', pulada: 'Pulada', adiada: 'Adiada' };
 const LIMITE_ARQUIVO = 1.5 * 1024 * 1024; // 1,5 MB: o armazenamento do navegador é pequeno
+const HORAS_ANTECEDENCIA_DOSE = 3; // ao marcar "Dada", pede confirmação se faltarem mais de X horas (decisão de produto)
+const DIAS_ESPERA_AVISO_PESO = 3;  // não cobra peso nos primeiros X dias após cadastrar o pet
 
 /* =========================================================
    3. ESTADO E ARMAZENAMENTO
@@ -185,7 +187,12 @@ function avisoLacuna() {
   const chave = `lacuna-${estado.petAtivo}-${hoje()}`;
   if (estado.dispensados.includes(chave)) return null;
   const pesos = ultimoPeso();
-  if (!pesos.length) return { chave, texto: 'Ainda não há registro de peso.' };
+  if (!pesos.length) {
+    // Pet recém-cadastrado: não cobra peso nos primeiros dias (evita aviso logo após o cadastro).
+    const p = pet();
+    const diasCadastro = p?.criadoEm ? -diasAte(p.criadoEm) : Infinity;
+    return diasCadastro >= DIAS_ESPERA_AVISO_PESO ? { chave, texto: 'Ainda não há registro de peso.' } : null;
+  }
   const dias = -diasAte(pesos[0].dataHora);
   return dias >= estado.config.lacunaPesoDias ? { chave, texto: `Sem registro de peso há ${dias} dias.` } : null;
 }
@@ -1121,6 +1128,10 @@ function formCompromisso(c = null) {
     const tipo = fd.get('tipo');
     if (!fd.get('data')) return erro(form, 'Informe a data.', 'data');
     if (!fd.get('hora') && !['vacina', 'cuidado'].includes(tipo)) return erro(form, 'Informe a hora (opcional só para vacina e cuidado).', 'hora');
+    // Não deixa agendar para um momento que já passou (data no passado, ou hoje com a hora já passada).
+    const dataComp = fd.get('data'), horaComp = fd.get('hora');
+    if (dataComp < hoje() || (dataComp === hoje() && horaComp && horaComp < horaAgora()))
+      return erro(form, 'Esse momento já passou. Escolha uma data e hora futuras.', 'data');
     const dados = { tipo, data: fd.get('data'), hora: fd.get('hora'), local: fd.get('local').trim(), motivo: fd.get('motivo').trim(),
       vacinaNome: fd.get('vacinaNome').trim(), vacinaDose: fd.get('vacinaDose').trim(),
       repeticao: fd.get('repeticao'), antecedencia: Number(fd.get('antecedencia')) };
@@ -1275,22 +1286,28 @@ function extrairSimulado(docTipo, data) {
 /* ---------- Ligação à IA na extração de documentos ---------- */
 // Envia a foto do documento para /.netlify/functions/chat e recebe os dados (JSON).
 // Só fotos (imagens) podem ser lidas pela IA nesta versão; PDF ainda não.
-async function extrairComIA(docTipo, data, arquivo) {
+// Devolve { itens, data, paciente } (a data e o paciente vêm lidos do documento).
+async function extrairComIA(docTipo, arquivo) {
   if (!arquivo?.dataUrl || !arquivo.mime?.startsWith('image/')) {
     throw new Error(arquivo?.mime === 'application/pdf'
       ? 'Leitura automática de PDF ainda não disponível. Preencha os campos à mão.'
       : 'Não foi possível ler o ficheiro para extração automática.');
   }
-  const dados = await chamarBackend({ tarefa: 'extrair', docTipo, data, arquivo: arquivo.dataUrl });
+  const dados = await chamarBackend({ tarefa: 'extrair', docTipo, arquivo: arquivo.dataUrl });
   if (!Array.isArray(dados.itens)) throw new Error('Resposta inválida da IA.');
-  return dados.itens;
+  return { itens: dados.itens, data: dados.data || '', paciente: dados.paciente || '' };
 }
 
-// Campos fixos que abrem a revisão (tipo e data do documento)
+// Compara dois nomes ignorando acentos, maiúsculas/minúsculas e espaços extra.
+function mesmoNome(a, b) {
+  return semAcento(String(a || '').trim()) === semAcento(String(b || '').trim());
+}
+
+// Campos fixos que abrem a revisão (tipo e data do documento). A data vem da IA ou fica vazia.
 function camposBase(docTipo, data) {
   return [
     { rotulo: 'Tipo de documento', valor: DOC_TIPOS[docTipo] },
-    { rotulo: 'Data do documento', valor: fmtData(data) }
+    { rotulo: 'Data do documento', valor: data ? fmtData(data) : '' }
   ];
 }
 
@@ -1303,7 +1320,7 @@ function formUpload(tipoPadrao = '') {
     <label for="u-tipo">Tipo do documento</label>
     <select id="u-tipo" name="docTipo">${Object.entries(DOC_TIPOS).map(([k, r]) => `<option value="${k}" ${k === tipoPadrao ? 'selected' : ''}>${r}</option>`).join('')}</select>
     <p class="ajuda" id="u-sugestao"></p>
-    <label for="u-data">Data do documento</label><input id="u-data" type="date" name="data" value="${hoje()}" max="${hoje()}">
+    <p class="ajuda">${ic('info')} A data do documento é lida pela IA e você confirma na revisão.</p>
     ${botoesForm('Enviar')}
   </form>`, async (fd, form) => {
     const files = [...form.querySelector('[name=arquivos]').files];
@@ -1312,25 +1329,26 @@ function formUpload(tipoPadrao = '') {
     if (grandes.length) return erro(form, `${grandes.map(f => f.name).join(', ')}: passa de 1,5 MB. Reduza o arquivo ou tire a foto com menos resolução.`, 'arquivos');
     limparErros(form);
     form.querySelector('[type=submit]').textContent = 'Lendo documentos...';
-    const docTipo = fd.get('docTipo'), data = fd.get('data') || hoje();
+    const docTipo = fd.get('docTipo');
     const novos = [];
     for (const f of files) {
       const duplicado = doPet(estado.registros).some(r => r.arquivo?.nome === f.name && r.arquivo?.tamanho === f.size);
       const arquivo = { nome: f.name, mime: f.type, tamanho: f.size, dataUrl: null };
-      let falha = null, itens = [];
+      let falha = null, itens = [], dataLida = '', paciente = '';
       try { arquivo.dataUrl = await lerArquivo(f); } catch (e) { falha = `Não foi possível ler "${f.name}". Preencha os dados à mão.`; }
-      // AQUI ENTRA A IA: extração dos dados do documento (resposta em JSON)
+      // AQUI ENTRA A IA: extração dos dados do documento (resposta em JSON, com a data e o paciente lidos)
       if (!falha) {
-        try { itens = await extrairComIA(docTipo, data, arquivo); }
+        try { const ext = await extrairComIA(docTipo, arquivo); itens = ext.itens; dataLida = ext.data; paciente = ext.paciente; }
         catch (e) { falha = e.message || `Não consegui extrair os dados de "${f.name}". Preencha à mão.`; }
       }
-      const r = { id: uid(), petId: estado.petAtivo, tipo: 'documento', data, docTipo,
+      const r = { id: uid(), petId: estado.petAtivo, tipo: 'documento', data: dataLida, docTipo,
         arquivo,
-        extraido: [...camposBase(docTipo, data), ...itens], extraidoExemplo: false, falhaLeitura: falha, revisado: false,
-        registradoPor: estado.usuario, criadoEm: agoraISO() };
+        extraido: [...camposBase(docTipo, dataLida), ...itens], extraidoExemplo: false, falhaLeitura: falha, revisado: false,
+        pacienteLido: paciente, registradoPor: estado.usuario, criadoEm: agoraISO() };
       estado.registros.push(r); novos.push(r);
       if (duplicado) toast(`"${f.name}" parece já ter sido enviado antes.`);
       if (falha) toast(falha);
+      if (paciente && !mesmoNome(paciente, pet()?.nome)) toast(`Atenção: este documento é de "${paciente}", não de "${pet()?.nome}".`);
     }
     salvar(); render();
     toast(`${novos.length} documento(s) salvo(s). Revise os dados extraídos.`);
@@ -1361,16 +1379,23 @@ function previewArquivo(arq, altura = 300) {
 // Só tipo e data são obrigatórios; o resto é opcional. Depois de confirmado, o dado entra nos resumos.
 function revisarDocumento(id) {
   const r = estado.registros.find(x => x.id === id); if (!r) return;
+  const p = pet();
+  const dataLida = r.data;                                // data lida pela IA (pode estar vazia)
+  const destacarData = !!dataLida && dataLida !== hoje(); // destacar quando for diferente de hoje
+  const trocaPet = r.pacienteLido && p && !mesmoNome(r.pacienteLido, p.nome);
   abrirModal('Revisar dados extraídos', `<form novalidate>
     <div class="revisao">
       <div class="revisao-doc">${previewArquivo(r.arquivo, 520)}</div>
       <div class="revisao-campos">
+        ${trocaPet ? `<p class="aviso">${ic('warning')} Atenção: o documento refere o paciente "${esc(r.pacienteLido)}", mas o pet selecionado é "${esc(p.nome)}". Confirme se é o pet certo antes de guardar.</p>` : ''}
         ${r.falhaLeitura ? `<p class="aviso">${esc(r.falhaLeitura)}</p>` : `<p class="nota">Compare com o documento ao lado. Corrija ou descarte o que estiver errado.</p>`}
         ${r.extraidoExemplo && !r.revisado ? `<p class="selo-exemplo">${ic('science')} Resultado de exemplo. Na versão final, a IA preenche estes campos lendo o documento.</p>` : ''}
         <p class="nota-info">${ic('info')} Basta confirmar tipo e data. Os outros campos são opcionais.</p>
         <label for="v-tipo">Tipo do documento *</label>
         <select id="v-tipo" name="docTipo">${Object.entries(DOC_TIPOS).map(([k, t]) => `<option value="${k}" ${r.docTipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <label for="v-data">Data do documento *</label><input id="v-data" type="date" name="data" value="${r.data}" max="${hoje()}">
+        <label for="v-data">Data do documento *</label><input id="v-data" type="date" name="data" value="${dataLida || ''}" max="${hoje()}" class="${destacarData ? 'destaque' : ''}">
+        ${destacarData ? `<p class="ajuda">${ic('info')} Data lida no documento: ${fmtData(dataLida)} — diferente de hoje. Confira se está correta.</p>` : ''}
+        ${!dataLida ? `<p class="ajuda">${ic('info')} Não consegui ler a data no documento. Preencha-a acima.</p>` : ''}
         ${(r.extraido || []).slice(2).map((c, i) => `
           <label for="v-c${i}">${esc(c.rotulo)}</label>
           ${c.longo ? `<textarea id="v-c${i}" name="c${i}" placeholder="Ex.: Creatinina 2,1 mg/dL (ref. 0,5 a 1,5)">${esc(c.valor)}</textarea>`
@@ -1522,6 +1547,12 @@ function formConfig() {
 /* =========================================================
    11. AÇÕES DE DOSE
    ========================================================= */
+// Quantas horas faltam para a dose (só hoje tem sentido; devolve 0 nos outros dias).
+function antecedenciaDose(ds) {
+  if (ds.data !== hoje()) return 0;
+  const alvo = minutos(ds.horaEfetiva || ds.hora);
+  return (alvo - minutos(horaAgora())) / 60;
+}
 function registrarDose(ds, status, extra = {}, redesenhar = true) {
   estado.doses = estado.doses.filter(d => !(d.tratamentoId === ds.t && d.data === ds.data && d.hora === ds.hora));
   const t = estado.tratamentos.find(x => x.id === ds.t);
@@ -1575,15 +1606,21 @@ async function chamarBackend(corpo) {
   return dados;
 }
 
-// Transforma o texto simples devolvido pela IA em HTML seguro (parágrafos e listas)
+// Transforma o texto simples devolvido pela IA em HTML seguro (títulos, parágrafos e listas)
 function textoIA(t) {
+  const negrito = s => s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>'); // **negrito** -> <strong>
   const linhas = String(t || '').trim().split('\n');
   let html = '', lista = false;
   for (const bruta of linhas) {
     const l = bruta.trim();
-    const item = l.match(/^[-*•]\s+(.*)$/);
-    if (item) { if (!lista) { html += '<ul>'; lista = true; } html += `<li>${esc(item[1])}</li>`; }
-    else { if (lista) { html += '</ul>'; lista = false; } if (l) html += `<p>${esc(l)}</p>`; }
+    const titulo = l.match(/^#{1,6}\s+(.*)$/);        // "## Título" -> parágrafo em negrito
+    const item = !titulo && l.match(/^[-*•]\s+(.*)$/);
+    if (item) { if (!lista) { html += '<ul>'; lista = true; } html += `<li>${negrito(esc(item[1]))}</li>`; }
+    else {
+      if (lista) { html += '</ul>'; lista = false; }
+      if (titulo) html += `<p><strong>${esc(titulo[1])}</strong></p>`;
+      else if (l) html += `<p>${negrito(esc(l))}</p>`;
+    }
   }
   if (lista) html += '</ul>';
   return html || '<p>(sem resposta)</p>';
@@ -1983,12 +2020,20 @@ const ACOES = {
   'rolar-doses': () => $('#doses-hoje')?.scrollIntoView({ behavior: 'smooth' }),
 
   // Doses
-  'dose-dada': ds => { registrarDose(ds, 'dada'); toast('Dose registrada.'); },
+  'dose-dada': ds => {
+    const marca = () => { registrarDose(ds, 'dada'); toast('Dose registrada.'); };
+    const h = antecedenciaDose(ds);
+    if (h > HORAS_ANTECEDENCIA_DOSE) return confirmar(`Ainda não é hora desta dose (${ds.horaEfetiva || ds.hora}). Faltam cerca de ${Math.round(h)} h. Marcar mesmo assim?`, marca, 'Marcar mesmo assim');
+    marca();
+  },
   'dose-pular': ds => formPular(ds),
   'dose-adiar': ds => formAdiar(ds),
   'doses-todas': ds => {
     const lista = dosesDoDia(ds.data, !!ds.todos).filter(d => d.horaEfetiva === ds.horaEfetiva && !['dada', 'pulada'].includes(d.reg?.status));
-    acaoComDesfazer(`${lista.length} doses marcadas como dadas.`, () => lista.forEach(d => registrarDose({ t: d.t.id, hora: d.hora, data: d.data }, 'dada', {}, false)));
+    const marca = () => acaoComDesfazer(`${lista.length} doses marcadas como dadas.`, () => lista.forEach(d => registrarDose({ t: d.t.id, hora: d.hora, data: d.data }, 'dada', {}, false)));
+    const h = antecedenciaDose({ data: ds.data, hora: ds.horaEfetiva });
+    if (h > HORAS_ANTECEDENCIA_DOSE) return confirmar(`Ainda não é hora destas doses (${ds.horaEfetiva}). Faltam cerca de ${Math.round(h)} h. Marcar mesmo assim?`, marca, 'Marcar mesmo assim');
+    marca();
   },
   'dose-desfazer': ds => { estado.doses = estado.doses.filter(d => !(d.tratamentoId === ds.t && d.data === ds.data && d.hora === ds.hora)); salvar(); render(); toast('Registro desfeito.'); },
 

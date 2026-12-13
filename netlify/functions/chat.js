@@ -14,8 +14,8 @@
    e JSON estruturado para a extração do documento.
 */
 
-// Modelo do Gemini. Podes trocar aqui (ex.: 'gemini-2.5-pro') sem mexer no resto.
-const MODELO = 'gemini-2.5-flash';
+// Modelo do Gemini. Podes trocar aqui (ex.: 'gemini-3.5-flash') sem mexer no resto.
+const MODELO = 'gemini-3.5-flash-lite';
 const API_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 /* =========================================================

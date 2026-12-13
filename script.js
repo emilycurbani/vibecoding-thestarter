@@ -1,7 +1,7 @@
 /* script.js - Lógica da app PetCareAI.
    A app fala com a IA pela Netlify Function /.netlify/functions/chat
    (código em netlify/functions/chat.js). O front-end NUNCA guarda a chave
-   da API: ela vive só no servidor (process.env.OPENAI_API_KEY). */
+   da API: ela vive só no servidor (process.env.GEMINI_API_KEY). */
 
 /* =========================================================
    ONDE A IA ENTRA (ligação real ao serviço)
@@ -1785,7 +1785,7 @@ function abrirIA(pergunta) {
 }
 // Ponto de chamada do assistente. Envia a pergunta + o contexto dos dados para
 // /.netlify/functions/chat (a chave da API fica no servidor, não aqui).
-// As proteções locais abaixo correm ANTES da IA e não enviam nada para a OpenAI.
+// As proteções locais abaixo correm ANTES da IA e não enviam nada para o serviço de IA.
 function enviarIA(texto) {
   ui.mensagens.push({ de: 'eu', html: esc(texto) });
 

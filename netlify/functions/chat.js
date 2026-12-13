@@ -1,7 +1,7 @@
-/* netlify/functions/chat.js - Ponte segura entre a app e a OpenAI.
+/* netlify/functions/chat.js - Ponte segura entre a app e a API do Gemini (Google).
 
    Esta função corre no SERVIDOR (Netlify Function), por isso é aqui que fica
-   a chave da API. A chave é lida de uma variável de ambiente (process.env.OPENAI_API_KEY)
+   a chave da API. A chave é lida de uma variável de ambiente (process.env.GEMINI_API_KEY)
    e NUNCA aparece no código nem no browser do front-end.
 
    Como usar (a app chama assim):
@@ -14,9 +14,9 @@
    e JSON estruturado para a extração do documento.
 */
 
-// Modelo da OpenAI pedido para esta app.
-const MODELO = 'gpt-5.4-mini';
-const API_OPENAI = 'https://api.openai.com/v1/chat/completions';
+// Modelo do Gemini. Podes trocar aqui (ex.: 'gemini-2.5-pro') sem mexer no resto.
+const MODELO = 'gemini-2.5-flash';
+const API_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 /* =========================================================
    SYSTEM PROMPT — PETCARE AI (as 8 secções definidas pela equipa)
@@ -132,7 +132,7 @@ Regras:
 - Não incluas diagnóstico, interpretação nem recomendação.
 - Se não conseguires ler o documento, devolve { "itens": [] }.`;
 
-// Resposta JSON com os cabeçalhos certos (inclui CORS por segurança).
+// Resposta JSON com os cabeçalhos certos.
 function resposta(statusCode, corpo) {
   return {
     statusCode,
@@ -141,30 +141,38 @@ function resposta(statusCode, corpo) {
   };
 }
 
-// Chamada única à API da OpenAI (Chat Completions).
-async function chamarOpenAI(apiKey, messages) {
-  const r = await fetch(API_OPENAI, {
+// Chamada à API do Gemini (generateContent). A chave vai no cabeçalho, nunca no URL.
+async function chamarGemini(apiKey, { system, partes, json = false }) {
+  const url = `${API_GEMINI}/${MODELO}:generateContent`;
+  const body = {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: 'user', parts: partes }]
+  };
+  if (json) body.generationConfig = { responseMimeType: 'application/json' };
+  const r = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model: MODELO, messages })
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify(body)
   });
   const dados = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(dados?.error?.message || `Erro ${r.status} da OpenAI.`);
-  return (dados?.choices?.[0]?.message?.content || '').trim();
+  if (!r.ok) throw new Error(dados?.error?.message || `Erro ${r.status} do Gemini.`);
+  const partesResposta = dados?.candidates?.[0]?.content?.parts || [];
+  return partesResposta.map(p => p.text || '').join('').trim();
 }
 
-// Monta o conteúdo da mensagem de extração (foto do documento + instruções).
+// Converte o data URL da imagem ("data:image/jpeg;base64,...") no formato do Gemini.
+function dadosImagem(dataUrl) {
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,(.*)$/i.exec(dataUrl || '');
+  return m ? { mimeType: m[1], data: m[2] } : null;
+}
+
+// Monta as partes da mensagem de extração (foto do documento + instruções).
 function conteudoDocumento(corpo) {
   const instrucoes = `Tipo de documento indicado: ${corpo.docTipo || 'não indicado'}. Data indicada: ${corpo.data || 'não indicada'}. Extrai os dados do documento em anexo.`;
-  const arquivo = corpo.arquivo || '';
+  const img = dadosImagem(corpo.arquivo);
   // Só imagens (fotos) podem ser lidas pela IA nesta versão.
-  if (arquivo.startsWith('data:image/')) {
-    return [
-      { type: 'text', text: instrucoes },
-      { type: 'image_url', image_url: { url: arquivo } }
-    ];
-  }
-  return `${instrucoes}\n\n(Não foi enviada nenhuma imagem legível. Devolve { "itens": [] }.)`;
+  if (img) return [{ text: instrucoes }, { inlineData: img }];
+  return [{ text: `${instrucoes}\n\n(Não foi enviada nenhuma imagem legível. Devolve { "itens": [] }.)` }];
 }
 
 // Converte a resposta da IA em itens { rotulo, valor }. Tolerante a cercas de código.
@@ -187,8 +195,8 @@ function interpretarItens(texto) {
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return resposta(405, { erro: 'Método não permitido.' });
 
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return resposta(500, { erro: 'Chave da OpenAI não configurada no servidor (OPENAI_API_KEY).' });
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return resposta(500, { erro: 'Chave do Gemini não configurada no servidor (GEMINI_API_KEY).' });
 
   let corpo;
   try { corpo = JSON.parse(event.body || '{}'); } catch { return resposta(400, { erro: 'Pedido inválido.' }); }
@@ -196,10 +204,7 @@ exports.handler = async (event) => {
   try {
     // Tarefa 2: extrair as informações de um documento (resposta em JSON).
     if (corpo.tarefa === 'extrair') {
-      const texto = await chamarOpenAI(apiKey, [
-        { role: 'system', content: SYSTEM_EXTRACAO },
-        { role: 'user', content: conteudoDocumento(corpo) }
-      ]);
+      const texto = await chamarGemini(apiKey, { system: SYSTEM_EXTRACAO, partes: conteudoDocumento(corpo), json: true });
       return resposta(200, { itens: interpretarItens(texto) });
     }
 
@@ -208,10 +213,7 @@ exports.handler = async (event) => {
     const contexto = corpo.contexto
       ? `Dados disponíveis do histórico do animal (usa exclusivamente estes dados):\n${corpo.contexto}`
       : 'Não foram fornecidos dados do histórico do animal.';
-    const texto = await chamarOpenAI(apiKey, [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: `${contexto}\n\nPergunta do tutor: ${corpo.pergunta}` }
-    ]);
+    const texto = await chamarGemini(apiKey, { system: SYSTEM_PROMPT, partes: [{ text: `${contexto}\n\nPergunta do tutor: ${corpo.pergunta}` }] });
     if (!texto) return resposta(200, { texto: 'Não consegui preparar uma resposta. Tenta reformular a pergunta.' });
     return resposta(200, { texto });
   } catch (erro) {
